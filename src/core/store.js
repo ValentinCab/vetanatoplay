@@ -345,6 +345,53 @@ export class LibraryStore {
     this.emit();
   }
 
+  async setMapPublished(mapId, published) {
+    this.requireAdmin();
+    const map = this.getMap(mapId);
+    if (!map) throw new Error('El mapa no existe.');
+
+    if (published && map.folderId) {
+      const ids = [];
+      let folder = this.getFolder(map.folderId);
+      while (folder) {
+        ids.push(folder.id);
+        folder = folder.parentId ? this.getFolder(folder.parentId) : null;
+      }
+      for (const id of ids) {
+        await updateRows('folders', `id=eq.${id}`, { is_published: true }, this.state.session);
+        const local = this.getFolder(id);
+        if (local) local.isPublished = true;
+      }
+    }
+
+    await updateRows('maps', `id=eq.${mapId}`, { is_published: published }, this.state.session);
+    map.isPublished = published;
+    this.emit();
+  }
+
+  async updateStructure(structureId, patch) {
+    this.requireAdmin();
+    const structure = this.state.editor.structures.find((item) => item.id === structureId);
+    if (!structure) throw new Error('La estructura no existe.');
+    const dbPatch = {};
+    if (patch.name !== undefined) dbPatch.name = patch.name.trim();
+    if (patch.synonyms !== undefined) dbPatch.synonyms = patch.synonyms;
+    if (patch.notes !== undefined) dbPatch.notes = patch.notes || null;
+    if (patch.category !== undefined) dbPatch.category = patch.category || null;
+    if (dbPatch.name !== undefined && !dbPatch.name) throw new Error('El nombre no puede estar vacío.');
+    const rows = await updateRows('structures', `id=eq.${structureId}`, dbPatch, this.state.session);
+    Object.assign(structure, rows?.[0] ?? dbPatch);
+    this.emit();
+  }
+
+  async deleteStructure(structureId) {
+    this.requireAdmin();
+    await deleteRows('structures', `id=eq.${structureId}`, this.state.session);
+    this.state.editor.structures = this.state.editor.structures.filter((item) => item.id !== structureId);
+    this.state.editor.markers = this.state.editor.markers.filter((item) => item.structure_id !== structureId);
+    this.emit();
+  }
+
   async createStructureWithMarker(mapId, name, x, y) {
     this.requireAdmin();
     const cleanName = name.trim();
