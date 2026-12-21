@@ -168,6 +168,7 @@ export function renderMapEditor(root, store) {
   root.querySelector('[data-action="back-library"]')?.addEventListener('click', () => {
     relationAssociationId = null;
     window.removeEventListener('paste', pasteHandler);
+    window.__vetanatoPasteHandler = null;
     store.closeMap();
   });
 
@@ -199,6 +200,10 @@ export function renderMapEditor(root, store) {
     await uploadImageFile(file);
   }));
 
+  if (window.__vetanatoPasteHandler) {
+    window.removeEventListener('paste', window.__vetanatoPasteHandler);
+  }
+
   const pasteHandler = (event) => {
     if (!admin) return;
     const item = [...(event.clipboardData?.items ?? [])].find((entry) => entry.type?.startsWith('image/'));
@@ -210,6 +215,7 @@ export function renderMapEditor(root, store) {
     const file = new File([blob], `portapapeles.${extension}`, { type: blob.type });
     safe(() => uploadImageFile(file));
   };
+  window.__vetanatoPasteHandler = pasteHandler;
   window.addEventListener('paste', pasteHandler);
 
   root.querySelector('[data-action="edit-image"]')?.addEventListener('click', () => {
