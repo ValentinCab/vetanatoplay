@@ -2,13 +2,28 @@ import './styles/app.css';
 import { LibraryStore } from './core/store.js';
 import { renderLibrary } from './modules/libraryView.js';
 import { renderMapEditor } from './modules/mapEditorView.js';
+import { renderGameSetup, renderGame, renderResults } from './modules/gameView.js';
 
 const root = document.querySelector('#app');
 const store = new LibraryStore();
 
 const render = () => {
-  if (store.state.currentMapId) renderMapEditor(root, store);
-  else renderLibrary(root, store);
+  switch (store.state.currentView) {
+    case 'editor':
+      renderMapEditor(root, store);
+      break;
+    case 'gameSetup':
+      renderGameSetup(root, store);
+      break;
+    case 'game':
+      renderGame(root, store);
+      break;
+    case 'results':
+      renderResults(root, store);
+      break;
+    default:
+      renderLibrary(root, store);
+  }
 };
 
 store.subscribe(render);
