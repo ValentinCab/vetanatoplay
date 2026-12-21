@@ -5,6 +5,6 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/main.js && node --check src/core/store.js && node --check src/core/supabaseApi.js && node --check src/modules/libraryView.js && node --check src/modules/mapEditorView.js"
+    "check": "node --check src/main.js && node --check src/core/store.js && node --check src/core/supabaseApi.js && node --check src/core/gameEngine.js && node --check src/modules/libraryView.js && node --check src/modules/mapEditorView.js && node --check src/modules/gameView.js"
   }
 }
