@@ -390,6 +390,19 @@ export class LibraryStore {
     this.emit();
   }
 
+  async setMarkerLine(markerId, lineEnd = null) {
+    this.requireAdmin();
+    const marker = this.state.editor.markers.find((item) => item.id === markerId);
+    if (!marker) throw new Error('El marcador no existe.');
+    const patch = lineEnd
+      ? { line_end_x: lineEnd.x, line_end_y: lineEnd.y }
+      : { line_end_x: null, line_end_y: null };
+    await updateRows('markers', `id=eq.${markerId}`, patch, this.state.session);
+    marker.line_end_x = patch.line_end_x;
+    marker.line_end_y = patch.line_end_y;
+    this.emit();
+  }
+
   async deleteMarker(markerId) {
     this.requireAdmin();
     await deleteRows('markers', `id=eq.${markerId}`, this.state.session);
