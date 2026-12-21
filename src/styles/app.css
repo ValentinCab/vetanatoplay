@@ -143,3 +143,21 @@ button { cursor: pointer; }
   .editor-actions { width:100%; }
   .editor-actions .button { flex:1; justify-content:center; }
 }
+
+
+/* Editor de píxeles */
+.pixel-editor { width:100%; height:100%; display:grid; grid-template-rows:auto minmax(0,1fr); }
+.pixel-toolbar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:12px; border-bottom:1px solid #202a46; background:#0d1427; position:sticky; top:0; z-index:3; }
+.pixel-toolbar label { display:flex; align-items:center; gap:8px; color:#aeb8d2; font-size:12px; }
+.pixel-toolbar input[type="color"] { width:38px; height:32px; padding:2px; border:1px solid #34405d; border-radius:8px; background:#11192e; }
+.pixel-toolbar input[type="range"] { width:130px; }
+.pixel-toolbar .is-active { border-color:#845df2; color:#d6c8ff; background:#2a2150; }
+.pixel-canvas-wrap { overflow:auto; padding:18px; display:grid; place-items:start center; background:#060a14; }
+#pixel-canvas { display:block; max-width:none; box-shadow:0 12px 34px rgba(0,0,0,.35); touch-action:none; cursor:crosshair; background:white; }
+
+.zoom-controls { display:flex; align-items:center; gap:8px; margin-left:auto; }
+.zoom-controls button { width:32px; height:32px; border-radius:8px; border:1px solid #303b59; background:#131b31; color:#d9def0; }
+.zoom-value { min-width:52px; text-align:center; color:#929db8; font-size:12px; }
+
+.marker-line { position:absolute; height:2px; background:rgba(255,255,255,.78); transform-origin:0 50%; pointer-events:none; z-index:0; }
+.editor-marker { z-index:1; }
