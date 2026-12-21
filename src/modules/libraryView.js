@@ -215,7 +215,7 @@ export function renderLibrary(root, store) {
         if (map && window.confirm(`¿Eliminar el mapa “${map.name}”?`)) await store.deleteMap(id);
       }
       if (action === 'open-map') {
-        toast(admin ? 'Editor de imagen y marcadores: siguiente módulo.' : 'Modo de juego: se habilitará cuando el mapa tenga estructuras.');
+        await store.openMap(id);
       }
       if (action === 'move-folder' && selectedFolder) {
         const dialog = root.querySelector('#move-dialog');
