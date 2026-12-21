@@ -39,10 +39,11 @@ export function renderMapEditor(root, store) {
 
       <main class="editor-layout">
         <section class="editor-canvas-panel">
-          <div class="editor-help">
-            ${loading ? 'Cargando mapa…' : imageUrl
-              ? (admin ? 'Hacé clic en la imagen para crear una estructura. Arrastrá un punto para moverlo.' : 'Vista previa del mapa.')
-              : (admin ? 'Cargá una imagen para comenzar a ubicar estructuras.' : 'Este mapa todavía no tiene una imagen disponible.')}
+          <div class="editor-help" style="display:flex;align-items:center;gap:12px">
+            <span>${loading ? 'Cargando mapa…' : imageUrl
+              ? (admin ? 'Hacé clic para crear estructuras. Arrastrá puntos para moverlos.' : 'Vista previa del mapa.')
+              : (admin ? 'Cargá una imagen para comenzar.' : 'Este mapa todavía no tiene una imagen disponible.')}</span>
+            ${imageUrl ? '<div class="zoom-controls"><button data-action="zoom-out">−</button><span class="zoom-value" id="zoom-value">100%</span><button data-action="zoom-in">＋</button><button data-action="zoom-reset">1:1</button></div>' : ''}
           </div>
 
           <div class="image-workspace">
@@ -50,6 +51,14 @@ export function renderMapEditor(root, store) {
               <div class="image-stage" id="image-stage">
                 <img id="map-image" src="${imageUrl}" alt="${esc(map.name)}" draggable="false">
                 <div class="marker-layer">
+                  ${markers.map((marker) => {
+                    if (marker.line_end_x === null || marker.line_end_y === null) return '';
+                    const dx = (marker.line_end_x - marker.x) * 100;
+                    const dy = (marker.line_end_y - marker.y) * 100;
+                    const length = Math.hypot(dx, dy);
+                    const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+                    return `<span class="marker-line" style="left:${marker.x * 100}%;top:${marker.y * 100}%;width:${length}%;transform:rotate(${angle}deg)"></span>`;
+                  }).join('')}
                   ${markers.map((marker) => {
                     const structure = structures.find((item) => item.id === marker.structure_id);
                     return `
@@ -269,6 +278,29 @@ export function renderMapEditor(root, store) {
   });
 
   const stage = root.querySelector('#image-stage');
+
+  if (stage) {
+    let zoom = 1;
+    const applyZoom = () => {
+      stage.style.transformOrigin = 'top left';
+      stage.style.transform = `scale(${zoom})`;
+      const value = root.querySelector('#zoom-value');
+      if (value) value.textContent = `${Math.round(zoom * 100)}%`;
+    };
+    root.querySelector('[data-action="zoom-in"]')?.addEventListener('click', () => {
+      zoom = Math.min(3, +(zoom + 0.25).toFixed(2));
+      applyZoom();
+    });
+    root.querySelector('[data-action="zoom-out"]')?.addEventListener('click', () => {
+      zoom = Math.max(0.5, +(zoom - 0.25).toFixed(2));
+      applyZoom();
+    });
+    root.querySelector('[data-action="zoom-reset"]')?.addEventListener('click', () => {
+      zoom = 1;
+      applyZoom();
+    });
+  }
+
   if (!stage || !admin) return;
 
   const relativePoint = (event) => {
@@ -297,6 +329,29 @@ export function renderMapEditor(root, store) {
   }));
 
   root.querySelectorAll('.editor-marker').forEach((markerEl) => {
+    markerEl.addEventListener('dblclick', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const marker = markers.find((item) => item.id === markerEl.dataset.markerId);
+      if (!marker) return;
+
+      if (marker.line_end_x !== null && marker.line_end_y !== null) {
+        if (window.confirm('Este marcador ya tiene una línea. ¿Querés quitarla?')) {
+          safe(() => store.setMarkerLine(marker.id, null));
+        }
+        return;
+      }
+
+      toast('Hacé clic en la imagen donde querés que termine la línea indicadora.');
+      const once = (clickEvent) => {
+        if (clickEvent.target.closest('.editor-marker')) return;
+        stage.removeEventListener('click', once, true);
+        const point = relativePoint(clickEvent);
+        safe(() => store.setMarkerLine(marker.id, point));
+      };
+      stage.addEventListener('click', once, true);
+    });
+
     markerEl.addEventListener('pointerdown', (event) => {
       event.preventDefault();
       event.stopPropagation();
