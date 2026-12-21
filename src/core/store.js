@@ -56,6 +56,8 @@ export class LibraryStore {
       editor: {
         structures: [],
         markers: [],
+        relations: [],
+        relationMarkers: [],
         imageUrl: null,
         loading: false
       }
@@ -276,6 +278,13 @@ export class LibraryStore {
       markers = await selectTable('markers', `select=*&or=(${filter})&order=display_order.asc`, session);
     }
 
+    const relations = await selectTable('anatomical_relations', `select=*&map_id=eq.${mapId}&order=created_at.asc`, session);
+    let relationMarkers = [];
+    if ((relations ?? []).length) {
+      const filter = relations.map((r) => `relation_id.eq.${r.id}`).join(',');
+      relationMarkers = await selectTable('relation_markers', `select=*&or=(${filter})`, session);
+    }
+
     if (this.state.editor.imageUrl) URL.revokeObjectURL(this.state.editor.imageUrl);
     const imagePath = map.imageEdited || map.imageOriginal;
     let imageUrl = null;
@@ -284,6 +293,8 @@ export class LibraryStore {
     this.state.editor = {
       structures: structures ?? [],
       markers: markers ?? [],
+      relations: relations ?? [],
+      relationMarkers: relationMarkers ?? [],
       imageUrl,
       loading: false
     };
@@ -293,7 +304,7 @@ export class LibraryStore {
   closeMap() {
     if (this.state.editor.imageUrl) URL.revokeObjectURL(this.state.editor.imageUrl);
     this.state.currentMapId = null;
-    this.state.editor = { structures: [], markers: [], imageUrl: null, loading: false };
+    this.state.editor = { structures: [], markers: [], relations: [], relationMarkers: [], imageUrl: null, loading: false };
     this.emit();
   }
 
@@ -389,6 +400,49 @@ export class LibraryStore {
     await deleteRows('structures', `id=eq.${structureId}`, this.state.session);
     this.state.editor.structures = this.state.editor.structures.filter((item) => item.id !== structureId);
     this.state.editor.markers = this.state.editor.markers.filter((item) => item.structure_id !== structureId);
+    this.emit();
+  }
+
+  async createRelation(mapId, muscleStructureId, relationType, targetStructureId = null, label = '') {
+    this.requireAdmin();
+    if (!['origin', 'insertion'].includes(relationType)) throw new Error('Tipo de relación inválido.');
+    const relation = await insertRow('anatomical_relations', {
+      map_id: mapId,
+      muscle_structure_id: muscleStructureId,
+      relation_type: relationType,
+      target_structure_id: targetStructureId,
+      label: label.trim() || null
+    }, this.state.session);
+    this.state.editor.relations.push(relation);
+    this.emit();
+    return relation;
+  }
+
+  async toggleRelationMarker(relationId, markerId) {
+    this.requireAdmin();
+    const existing = this.state.editor.relationMarkers.find(
+      (item) => item.relation_id === relationId && item.marker_id === markerId
+    );
+    if (existing) {
+      await deleteRows('relation_markers', `relation_id=eq.${relationId}&marker_id=eq.${markerId}`, this.state.session);
+      this.state.editor.relationMarkers = this.state.editor.relationMarkers.filter(
+        (item) => !(item.relation_id === relationId && item.marker_id === markerId)
+      );
+    } else {
+      const row = await insertRow('relation_markers', {
+        relation_id: relationId,
+        marker_id: markerId
+      }, this.state.session);
+      this.state.editor.relationMarkers.push(row);
+    }
+    this.emit();
+  }
+
+  async deleteRelation(relationId) {
+    this.requireAdmin();
+    await deleteRows('anatomical_relations', `id=eq.${relationId}`, this.state.session);
+    this.state.editor.relations = this.state.editor.relations.filter((item) => item.id !== relationId);
+    this.state.editor.relationMarkers = this.state.editor.relationMarkers.filter((item) => item.relation_id !== relationId);
     this.emit();
   }
 
