@@ -1,3 +1,4 @@
+let relationAssociationId = null;
 function esc(value) {
   return String(value ?? '')
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;')
@@ -16,7 +17,7 @@ export function renderMapEditor(root, store) {
     store.closeMap();
     return;
   }
-  const { structures, markers, imageUrl, loading } = store.state.editor;
+  const { structures, markers, relations, relationMarkers, imageUrl, loading } = store.state.editor;
   const admin = store.state.isAdmin;
 
   root.innerHTML = `
@@ -114,7 +115,32 @@ export function renderMapEditor(root, store) {
             <div class="editor-tip">
               <strong>Puntos asociados</strong>
               <p>Si una misma estructura aparece en dos vistas, usá “＋ punto” para agregar otra ubicación a la estructura existente.</p>
-            </div>` : ''}
+            </div>
+
+            <div class="section-title" style="margin-top:24px">
+              <h3>Relaciones musculares</h3><span>${relations.length}</span>
+            </div>
+            <button class="button secondary" data-action="new-relation" style="width:100%;margin-bottom:10px">Nueva relación</button>
+            <div class="structure-list">
+              ${relations.length ? relations.map((relation) => {
+                const muscle = structures.find((s) => s.id === relation.muscle_structure_id);
+                const target = structures.find((s) => s.id === relation.target_structure_id);
+                const count = relationMarkers.filter((rm) => rm.relation_id === relation.id).length;
+                const active = relationAssociationId === relation.id;
+                return `
+                  <article class="structure-card">
+                    <div>
+                      <strong>${relation.relation_type === 'origin' ? 'Origen' : 'Inserción'} · ${esc(muscle?.name || '')}</strong>
+                      <small>${esc(target?.name || relation.label || 'Sin representación')} · ${count} punto${count === 1 ? '' : 's'}</small>
+                    </div>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">
+                      <button class="mini-button ${active ? 'is-active' : ''}" data-action="relation-points" data-id="${relation.id}">${active ? 'Fin' : 'Puntos'}</button>
+                      <button class="mini-button" data-action="delete-relation" data-id="${relation.id}" style="color:#f49ab0">Eliminar</button>
+                    </div>
+                  </article>`;
+              }).join('') : '<div class="empty-inline">No hay relaciones cargadas.</div>'}
+            </div>
+          ` : ''}
         </aside>
       </main>
 
@@ -135,7 +161,10 @@ export function renderMapEditor(root, store) {
     catch (error) { console.error(error); toast(error.message, 'error'); }
   };
 
-  root.querySelector('[data-action="back-library"]')?.addEventListener('click', () => store.closeMap());
+  root.querySelector('[data-action="back-library"]')?.addEventListener('click', () => {
+    relationAssociationId = null;
+    store.closeMap();
+  });
 
   root.querySelector('[data-action="toggle-publish"]')?.addEventListener('click', () => safe(async () => {
     if (!admin) return;
@@ -281,6 +310,54 @@ export function renderMapEditor(root, store) {
   });
 
   let addToStructureId = null;
+  root.querySelector('[data-action="new-relation"]')?.addEventListener('click', () => safe(async () => {
+    if (structures.length === 0) throw new Error('Primero cargá estructuras en el mapa.');
+    const menu = structures.map((s, i) => `${i + 1}. ${s.name}`).join('\n');
+    const muscleRaw = window.prompt(`Elegí el músculo por número:\n\n${menu}`);
+    if (muscleRaw === null) return;
+    const muscle = structures[Number(muscleRaw) - 1];
+    if (!muscle) throw new Error('Músculo inválido.');
+
+    const typeRaw = window.prompt('Tipo de relación: escribí "origen" o "insercion"');
+    if (typeRaw === null) return;
+    const normalizedType = typeRaw.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const relationType = normalizedType === 'origen' ? 'origin' : normalizedType === 'insercion' ? 'insertion' : null;
+    if (!relationType) throw new Error('Escribí origen o inserción.');
+
+    const targetRaw = window.prompt(`Estructura/superficie asociada por número. Escribí 0 si no aparece en este mapa:\n\n0. No representada en esta imagen\n${menu}`);
+    if (targetRaw === null) return;
+    const targetIndex = Number(targetRaw);
+    let target = null;
+    let label = '';
+    if (targetIndex === 0) {
+      label = window.prompt('Descripción de la estructura o superficie no representada:')?.trim() ?? '';
+      if (!label) throw new Error('Indicá una descripción.');
+    } else {
+      target = structures[targetIndex - 1];
+      if (!target) throw new Error('Estructura asociada inválida.');
+    }
+
+    const relation = await store.createRelation(map.id, muscle.id, relationType, target?.id ?? null, label);
+    relationAssociationId = relation.id;
+    toast('Relación creada. Hacé clic en los puntos que pertenecen a esta relación; luego pulsá “Fin”.');
+  }));
+
+  root.querySelectorAll('[data-action="relation-points"]').forEach((button) => {
+    button.addEventListener('click', () => {
+      relationAssociationId = relationAssociationId === button.dataset.id ? null : button.dataset.id;
+      renderMapEditor(root, store);
+    });
+  });
+
+  root.querySelectorAll('[data-action="delete-relation"]').forEach((button) => {
+    button.addEventListener('click', () => safe(async () => {
+      if (!window.confirm('¿Eliminar esta relación anatómica? Las estructuras y marcadores no se eliminarán.')) return;
+      if (relationAssociationId === button.dataset.id) relationAssociationId = null;
+      await store.deleteRelation(button.dataset.id);
+      toast('Relación eliminada.');
+    }));
+  });
+
   root.querySelectorAll('[data-action="edit-structure"]').forEach((button) => {
     button.addEventListener('click', () => safe(async () => {
       const structure = structures.find((item) => item.id === button.dataset.id);
@@ -399,6 +476,17 @@ export function renderMapEditor(root, store) {
     markerEl.addEventListener('pointerdown', (event) => {
       event.preventDefault();
       event.stopPropagation();
+
+      if (relationAssociationId) {
+        safe(async () => {
+          await store.toggleRelationMarker(relationAssociationId, markerEl.dataset.markerId);
+          const linked = relationMarkers.some(
+            (item) => item.relation_id === relationAssociationId && item.marker_id === markerEl.dataset.markerId
+          );
+          toast(linked ? 'Punto quitado de la relación.' : 'Punto agregado a la relación.');
+        });
+        return;
+      }
       markerEl.setPointerCapture(event.pointerId);
       markerEl.classList.add('is-dragging');
 
