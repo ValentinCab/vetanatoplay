@@ -1,4 +1,5 @@
 name: Deploy Pages
+# retrigger after enabling GitHub Pages
 
 on:
   push:
