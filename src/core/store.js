@@ -1,7 +1,7 @@
 import {
   getStoredSession, getCurrentUser, isAdmin, signIn, signOut,
   selectTable, insertRow, updateRows, deleteRows,
-  uploadStorageObject, fetchStorageObjectUrl
+  uploadStorageObject, fetchStorageObjectUrl, deleteStorageObjects
 } from './supabaseApi.js';
 
 function sortByOrder(items) {
@@ -315,6 +315,33 @@ export class LibraryStore {
     map.imageEdited = null;
     if (this.state.editor.imageUrl) URL.revokeObjectURL(this.state.editor.imageUrl);
     this.state.editor.imageUrl = await fetchStorageObjectUrl('map-images', path, this.state.session);
+    this.emit();
+  }
+
+  async saveEditedImage(mapId, blob) {
+    this.requireAdmin();
+    const map = this.getMap(mapId);
+    if (!map) throw new Error('El mapa no existe.');
+    const path = `${mapId}/edited.png`;
+    await uploadStorageObject('map-images', path, blob, this.state.session, { upsert: true });
+    await updateRows('maps', `id=eq.${mapId}`, { edited_image_path: path }, this.state.session);
+    map.imageEdited = path;
+    if (this.state.editor.imageUrl) URL.revokeObjectURL(this.state.editor.imageUrl);
+    this.state.editor.imageUrl = await fetchStorageObjectUrl('map-images', path, this.state.session);
+    this.emit();
+  }
+
+  async restoreOriginalImage(mapId) {
+    this.requireAdmin();
+    const map = this.getMap(mapId);
+    if (!map?.imageOriginal) throw new Error('No hay una imagen original guardada.');
+    if (map.imageEdited) {
+      try { await deleteStorageObjects('map-images', [map.imageEdited], this.state.session); } catch {}
+    }
+    await updateRows('maps', `id=eq.${mapId}`, { edited_image_path: null }, this.state.session);
+    map.imageEdited = null;
+    if (this.state.editor.imageUrl) URL.revokeObjectURL(this.state.editor.imageUrl);
+    this.state.editor.imageUrl = await fetchStorageObjectUrl('map-images', map.imageOriginal, this.state.session);
     this.emit();
   }
 
