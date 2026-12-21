@@ -1,8 +1,9 @@
 import {
   getStoredSession, getCurrentUser, isAdmin, signIn, signOut,
   selectTable, insertRow, updateRows, deleteRows,
-  uploadStorageObject, fetchStorageObjectUrl, deleteStorageObjects
+  uploadStorageObject, fetchStorageObjectUrl, deleteStorageObjects, invokeFunction
 } from './supabaseApi.js';
+import { GameSession } from './gameEngine.js';
 
 function sortByOrder(items) {
   return [...items].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, 'es'));
@@ -53,6 +54,7 @@ export class LibraryStore {
       isAdmin: false,
       loading: true,
       currentMapId: null,
+      currentView: 'library',
       editor: {
         structures: [],
         markers: [],
@@ -63,6 +65,7 @@ export class LibraryStore {
       }
     };
     this.listeners = new Set();
+    this.gameSession = null;
   }
 
   async init() {
@@ -266,6 +269,7 @@ export class LibraryStore {
     const map = this.getMap(mapId);
     if (!map) throw new Error('El mapa no existe.');
     this.state.currentMapId = mapId;
+    this.state.currentView = this.state.isAdmin ? 'editor' : 'gameSetup';
     this.state.editor.loading = true;
     this.emit();
 
@@ -304,8 +308,55 @@ export class LibraryStore {
   closeMap() {
     if (this.state.editor.imageUrl) URL.revokeObjectURL(this.state.editor.imageUrl);
     this.state.currentMapId = null;
+    this.state.currentView = 'library';
+    this.gameSession = null;
     this.state.editor = { structures: [], markers: [], relations: [], relationMarkers: [], imageUrl: null, loading: false };
     this.emit();
+  }
+
+  startGame(mode, timerEnabled = true) {
+    const map = this.getMap(this.state.currentMapId);
+    if (!map) throw new Error('El mapa no está abierto.');
+    this.gameSession = new GameSession({
+      mode,
+      structures: this.state.editor.structures,
+      markers: this.state.editor.markers,
+      relations: this.state.editor.relations,
+      relationMarkers: this.state.editor.relationMarkers,
+      timerEnabled
+    });
+    this.state.currentView = 'game';
+    this.emit();
+  }
+
+  finishGame() {
+    if (!this.gameSession?.done) return;
+    this.state.currentView = 'results';
+    this.emit();
+  }
+
+  backToGameSetup() {
+    this.gameSession = null;
+    this.state.currentView = 'gameSetup';
+    this.emit();
+  }
+
+  async submitCurrentResult(playerName) {
+    if (!this.gameSession?.done) throw new Error('La partida todavía no terminó.');
+    const result = this.gameSession.result();
+    return invokeFunction('submit-result', {
+      mapId: this.state.currentMapId,
+      mode: result.mode,
+      playerName,
+      elapsedMs: result.elapsedMs,
+      timerEnabled: result.timerEnabled,
+      correctFirstTry: result.correctFirstTry,
+      incorrectAttempts: result.incorrectAttempts,
+      greenCount: result.greenCount,
+      yellowCount: result.yellowCount,
+      redCount: result.redCount,
+      totalItems: result.totalItems
+    });
   }
 
   async uploadOriginalImage(mapId, file) {
