@@ -1,15 +1,69 @@
-import { createId } from './id.js';
-import { loadState, saveState } from './storage.js';
+import {
+  getStoredSession, getCurrentUser, isAdmin, signIn, signOut,
+  selectTable, insertRow, updateRows, deleteRows
+} from './supabaseApi.js';
 
 function sortByOrder(items) {
   return [...items].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, 'es'));
 }
 
+function mapFolder(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    parentId: row.parent_id,
+    order: row.display_order,
+    isPublished: row.is_published,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function mapMap(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    folderId: row.folder_id,
+    imageOriginal: row.original_image_path,
+    imageEdited: row.edited_image_path,
+    visualPreferences: row.visual_preferences,
+    gameConfig: row.game_config,
+    isPublished: row.is_published,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function slugify(value) {
+  const base = value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'mapa';
+  return `${base}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
 export class LibraryStore {
-  constructor({ storage } = {}) {
-    this.storage = storage ?? globalThis.localStorage;
-    this.state = loadState(this.storage);
+  constructor() {
+    this.state = {
+      selectedFolderId: null,
+      folders: [],
+      maps: [],
+      session: getStoredSession(),
+      user: null,
+      isAdmin: false,
+      loading: true
+    };
     this.listeners = new Set();
+  }
+
+  async init() {
+    if (this.state.session) {
+      this.state.user = await getCurrentUser(this.state.session);
+      this.state.session = getStoredSession();
+      this.state.isAdmin = this.state.user ? await isAdmin(this.state.session) : false;
+    }
+    await this.reload();
+    this.state.loading = false;
+    this.emit();
   }
 
   subscribe(listener) {
@@ -18,12 +72,24 @@ export class LibraryStore {
   }
 
   emit() {
-    saveState(this.state, this.storage);
     for (const listener of this.listeners) listener(this.getSnapshot());
   }
 
   getSnapshot() {
     return structuredClone(this.state);
+  }
+
+  async reload() {
+    const session = this.state.isAdmin ? this.state.session : null;
+    const [folders, maps] = await Promise.all([
+      selectTable('folders', 'select=*&order=display_order.asc,name.asc', session),
+      selectTable('maps', 'select=*&order=created_at.asc', session)
+    ]);
+    this.state.folders = (folders ?? []).map(mapFolder);
+    this.state.maps = (maps ?? []).map(mapMap);
+    if (this.state.selectedFolderId && !this.getFolder(this.state.selectedFolderId)) {
+      this.state.selectedFolderId = null;
+    }
   }
 
   getFolder(folderId) {
@@ -56,57 +122,31 @@ export class LibraryStore {
     return [...ids];
   }
 
-  createFolder(name, parentId = null) {
-    const cleanName = name.trim();
-    if (!cleanName) throw new Error('El nombre de la carpeta no puede estar vacío.');
-    if (parentId && !this.getFolder(parentId)) throw new Error('La carpeta padre no existe.');
-
-    const siblings = this.getChildren(parentId);
-    const folder = {
-      id: createId('folder'),
-      name: cleanName,
-      parentId,
-      order: siblings.length,
-      createdAt: new Date().toISOString()
-    };
-
-    this.state.folders.push(folder);
-    this.state.selectedFolderId = folder.id;
-    this.emit();
-    return folder;
+  requireAdmin() {
+    if (!this.state.isAdmin || !this.state.session) throw new Error('Iniciá sesión como administrador para editar.');
   }
 
-  renameFolder(folderId, name) {
-    const folder = this.getFolder(folderId);
-    if (!folder) throw new Error('La carpeta no existe.');
-    const cleanName = name.trim();
-    if (!cleanName) throw new Error('El nombre de la carpeta no puede estar vacío.');
-    folder.name = cleanName;
-    this.emit();
-  }
-
-  moveFolder(folderId, newParentId = null) {
-    const folder = this.getFolder(folderId);
-    if (!folder) throw new Error('La carpeta no existe.');
-    if (folderId === newParentId) throw new Error('Una carpeta no puede contenerse a sí misma.');
-    if (newParentId && !this.getFolder(newParentId)) throw new Error('La carpeta destino no existe.');
-
-    const descendants = new Set(this.getDescendantIds(folderId));
-    if (newParentId && descendants.has(newParentId)) {
-      throw new Error('No se puede mover una carpeta dentro de una de sus subcarpetas.');
+  async login(email, password) {
+    this.state.session = await signIn(email, password);
+    this.state.user = await getCurrentUser(this.state.session);
+    this.state.isAdmin = this.state.user ? await isAdmin(this.state.session) : false;
+    if (!this.state.isAdmin) {
+      signOut();
+      this.state.session = null;
+      this.state.user = null;
+      throw new Error('Este usuario no tiene permisos de administrador.');
     }
-
-    folder.parentId = newParentId;
-    folder.order = this.getChildren(newParentId).filter((item) => item.id !== folderId).length;
+    await this.reload();
     this.emit();
   }
 
-  deleteFolder(folderId) {
-    if (!this.getFolder(folderId)) return;
-    const ids = new Set([folderId, ...this.getDescendantIds(folderId)]);
-    this.state.folders = this.state.folders.filter((folder) => !ids.has(folder.id));
-    this.state.maps = this.state.maps.filter((map) => !ids.has(map.folderId));
-    if (ids.has(this.state.selectedFolderId)) this.state.selectedFolderId = null;
+  async logout() {
+    signOut();
+    this.state.session = null;
+    this.state.user = null;
+    this.state.isAdmin = false;
+    this.state.selectedFolderId = null;
+    await this.reload();
     this.emit();
   }
 
@@ -116,64 +156,99 @@ export class LibraryStore {
     this.emit();
   }
 
-  createMap(name, folderId = this.state.selectedFolderId) {
+  async createFolder(name, parentId = null) {
+    this.requireAdmin();
+    const cleanName = name.trim();
+    if (!cleanName) throw new Error('El nombre de la carpeta no puede estar vacío.');
+    if (parentId && !this.getFolder(parentId)) throw new Error('La carpeta padre no existe.');
+    const row = await insertRow('folders', {
+      name: cleanName,
+      parent_id: parentId,
+      display_order: this.getChildren(parentId).length,
+      is_published: false
+    }, this.state.session);
+    this.state.folders.push(mapFolder(row));
+    this.state.selectedFolderId = row.id;
+    this.emit();
+    return row;
+  }
+
+  async renameFolder(folderId, name) {
+    this.requireAdmin();
+    const folder = this.getFolder(folderId);
+    if (!folder) throw new Error('La carpeta no existe.');
+    const cleanName = name.trim();
+    if (!cleanName) throw new Error('El nombre de la carpeta no puede estar vacío.');
+    await updateRows('folders', `id=eq.${folderId}`, { name: cleanName }, this.state.session);
+    folder.name = cleanName;
+    this.emit();
+  }
+
+  async moveFolder(folderId, newParentId = null) {
+    this.requireAdmin();
+    const folder = this.getFolder(folderId);
+    if (!folder) throw new Error('La carpeta no existe.');
+    if (folderId === newParentId) throw new Error('Una carpeta no puede contenerse a sí misma.');
+    if (newParentId && !this.getFolder(newParentId)) throw new Error('La carpeta destino no existe.');
+    const descendants = new Set(this.getDescendantIds(folderId));
+    if (newParentId && descendants.has(newParentId)) throw new Error('No se puede mover una carpeta dentro de una de sus subcarpetas.');
+    const order = this.getChildren(newParentId).filter((item) => item.id !== folderId).length;
+    await updateRows('folders', `id=eq.${folderId}`, { parent_id: newParentId, display_order: order }, this.state.session);
+    folder.parentId = newParentId;
+    folder.order = order;
+    this.emit();
+  }
+
+  async deleteFolder(folderId) {
+    this.requireAdmin();
+    await deleteRows('folders', `id=eq.${folderId}`, this.state.session);
+    await this.reload();
+    this.emit();
+  }
+
+  async createMap(name, folderId = this.state.selectedFolderId) {
+    this.requireAdmin();
     const cleanName = name.trim();
     if (!cleanName) throw new Error('El nombre del mapa no puede estar vacío.');
     if (folderId && !this.getFolder(folderId)) throw new Error('La carpeta no existe.');
-
-    const siblings = this.getMaps(folderId);
-    const map = {
-      id: createId('map'),
+    const row = await insertRow('maps', {
       name: cleanName,
-      folderId,
-      order: siblings.length,
-      imageOriginal: null,
-      imageEdited: null,
-      visualPreferences: { markerStyle: 'outline' },
-      gameConfig: { timerDefault: true },
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    this.state.maps.push(map);
+      slug: slugify(cleanName),
+      folder_id: folderId,
+      visual_preferences: { markerStyle: 'outline' },
+      game_config: { timerDefault: true },
+      is_published: false
+    }, this.state.session);
+    this.state.maps.push(mapMap(row));
     this.emit();
-    return map;
+    return row;
   }
 
-  renameMap(mapId, name) {
+  async renameMap(mapId, name) {
+    this.requireAdmin();
     const map = this.getMap(mapId);
     if (!map) throw new Error('El mapa no existe.');
     const cleanName = name.trim();
     if (!cleanName) throw new Error('El nombre del mapa no puede estar vacío.');
+    await updateRows('maps', `id=eq.${mapId}`, { name: cleanName }, this.state.session);
     map.name = cleanName;
-    map.updatedAt = new Date().toISOString();
     this.emit();
   }
 
-  moveMap(mapId, folderId = null) {
+  async moveMap(mapId, folderId = null) {
+    this.requireAdmin();
     const map = this.getMap(mapId);
     if (!map) throw new Error('El mapa no existe.');
     if (folderId && !this.getFolder(folderId)) throw new Error('La carpeta destino no existe.');
+    await updateRows('maps', `id=eq.${mapId}`, { folder_id: folderId }, this.state.session);
     map.folderId = folderId;
-    map.order = this.getMaps(folderId).filter((item) => item.id !== mapId).length;
-    map.updatedAt = new Date().toISOString();
     this.emit();
   }
 
-  deleteMap(mapId) {
+  async deleteMap(mapId) {
+    this.requireAdmin();
+    await deleteRows('maps', `id=eq.${mapId}`, this.state.session);
     this.state.maps = this.state.maps.filter((map) => map.id !== mapId);
     this.emit();
-  }
-
-  seedDemo() {
-    if (this.state.folders.length || this.state.maps.length) return;
-
-    const equino = this.createFolder('Equino');
-    const toracico = this.createFolder('Miembro torácico', equino.id);
-    const huesos = this.createFolder('Huesos', toracico.id);
-    const humero = this.createFolder('Húmero', huesos.id);
-    this.createMap('Húmero, vista anterior', humero.id);
-    this.createMap('Húmero, vista posterior', humero.id);
-    this.selectFolder(humero.id);
   }
 }
