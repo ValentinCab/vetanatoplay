@@ -28,13 +28,24 @@ async function request(path, { method = 'GET', body, token, headers = {} } = {})
   return text ? JSON.parse(text) : null;
 }
 
+function storage() {
+  return globalThis.localStorage ?? null;
+}
+
 export function getStoredSession() {
-  try { return JSON.parse(localStorage.getItem(SESSION_KEY)) ?? null; } catch { return null; }
+  try {
+    const value = storage()?.getItem(SESSION_KEY);
+    return value ? JSON.parse(value) : null;
+  } catch {
+    return null;
+  }
 }
 
 function saveSession(session) {
-  if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  else localStorage.removeItem(SESSION_KEY);
+  const target = storage();
+  if (!target) return;
+  if (session) target.setItem(SESSION_KEY, JSON.stringify(session));
+  else target.removeItem(SESSION_KEY);
 }
 
 export async function signIn(email, password) {
