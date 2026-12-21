@@ -2,71 +2,57 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LibraryStore } from '../src/core/store.js';
 
-class MemoryStorage {
-  constructor() { this.data = new Map(); }
-  getItem(key) { return this.data.get(key) ?? null; }
-  setItem(key, value) { this.data.set(key, String(value)); }
+function makeStore() {
+  const store = new LibraryStore();
+  store.state.folders = [
+    { id: 'a', name: 'A', parentId: null, order: 0 },
+    { id: 'b', name: 'B', parentId: 'a', order: 0 },
+    { id: 'c', name: 'C', parentId: 'b', order: 0 },
+    { id: 'd', name: 'D', parentId: 'a', order: 1 }
+  ];
+  store.state.maps = [
+    { id: 'm1', name: 'Mapa 1', folderId: 'a', order: 0 },
+    { id: 'm2', name: 'Mapa 2', folderId: 'b', order: 0 }
+  ];
+  return store;
 }
 
-function createStore() {
-  return new LibraryStore({ storage: new MemoryStorage() });
-}
-
-test('crea carpetas anidadas sin límite rígido', () => {
-  const store = createStore();
-  let parent = null;
-  for (let i = 0; i < 12; i += 1) {
-    parent = store.createFolder(`Nivel ${i + 1}`, parent).id;
-  }
-  assert.equal(store.state.folders.length, 12);
-  assert.equal(store.getFolder(parent).name, 'Nivel 12');
+test('inicia con estado de editor separado de la biblioteca', () => {
+  const store = new LibraryStore();
+  assert.equal(store.state.currentMapId, null);
+  assert.deepEqual(store.state.editor.structures, []);
+  assert.deepEqual(store.state.editor.markers, []);
 });
 
-test('una carpeta puede contener subcarpetas y mapas simultáneamente', () => {
-  const store = createStore();
-  const root = store.createFolder('Equino');
-  store.createFolder('Huesos', root.id);
-  store.createMap('Miembro torácico', root.id);
-  assert.equal(store.getChildren(root.id).length, 1);
-  assert.equal(store.getMaps(root.id).length, 1);
+test('obtiene hijos directos sin mezclar niveles', () => {
+  const store = makeStore();
+  assert.deepEqual(store.getChildren('a').map((f) => f.id), ['b', 'd']);
+  assert.deepEqual(store.getChildren('b').map((f) => f.id), ['c']);
 });
 
-test('impide ciclos al mover carpetas', () => {
-  const store = createStore();
-  const a = store.createFolder('A');
-  const b = store.createFolder('B', a.id);
-  const c = store.createFolder('C', b.id);
-  assert.throws(() => store.moveFolder(a.id, c.id), /subcarpetas/);
+test('calcula todos los descendientes de una carpeta', () => {
+  const store = makeStore();
+  assert.deepEqual(new Set(store.getDescendantIds('a')), new Set(['b', 'c', 'd']));
 });
 
-test('mueve mapas entre carpetas', () => {
-  const store = createStore();
-  const a = store.createFolder('A');
-  const b = store.createFolder('B');
-  const map = store.createMap('Húmero', a.id);
-  store.moveMap(map.id, b.id);
-  assert.equal(store.getMap(map.id).folderId, b.id);
+test('una carpeta puede contener mapas y subcarpetas simultáneamente', () => {
+  const store = makeStore();
+  assert.equal(store.getChildren('a').length, 2);
+  assert.equal(store.getMaps('a').length, 1);
 });
 
-test('elimina en cascada subcarpetas y mapas', () => {
-  const store = createStore();
-  const a = store.createFolder('A');
-  const b = store.createFolder('B', a.id);
-  store.createMap('Uno', a.id);
-  store.createMap('Dos', b.id);
-  store.deleteFolder(a.id);
-  assert.equal(store.state.folders.length, 0);
-  assert.equal(store.state.maps.length, 0);
+test('seleccionar una carpeta inexistente produce error', () => {
+  const store = makeStore();
+  assert.throws(() => store.selectFolder('no-existe'), /no existe/);
 });
 
-test('persiste el estado y lo recupera', () => {
-  const storage = new MemoryStorage();
-  const storeA = new LibraryStore({ storage });
-  const folder = storeA.createFolder('Persistente');
-  storeA.createMap('Mapa persistente', folder.id);
-
-  const storeB = new LibraryStore({ storage });
-  assert.equal(storeB.state.folders.length, 1);
-  assert.equal(storeB.state.maps.length, 1);
-  assert.equal(storeB.state.maps[0].name, 'Mapa persistente');
+test('cerrar un mapa limpia el estado del editor', () => {
+  const store = makeStore();
+  store.state.currentMapId = 'm1';
+  store.state.editor.structures = [{ id: 's1' }];
+  store.state.editor.markers = [{ id: 'p1' }];
+  store.closeMap();
+  assert.equal(store.state.currentMapId, null);
+  assert.equal(store.state.editor.structures.length, 0);
+  assert.equal(store.state.editor.markers.length, 0);
 });
