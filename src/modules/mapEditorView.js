@@ -61,6 +61,10 @@ export function renderMapEditor(root, store) {
                     return `<span class="marker-line" style="left:${marker.x * 100}%;top:${marker.y * 100}%;width:${length}%;transform:rotate(${angle}deg)"></span>`;
                   }).join('')}
                   ${markers.map((marker) => {
+                    if (marker.line_end_x === null || marker.line_end_y === null) return '';
+                    return `<button class="line-handle" data-line-marker-id="${marker.id}" style="left:${marker.line_end_x * 100}%;top:${marker.line_end_y * 100}%" title="Mover extremo de línea"></button>`;
+                  }).join('')}
+                  ${markers.map((marker) => {
                     const structure = structures.find((item) => item.id === marker.structure_id);
                     return `
                       <button
@@ -213,7 +217,6 @@ export function renderMapEditor(root, store) {
     let last = null;
 
     const pushUndo = () => {
-      if (undoStack.length >= 20) undoStack.shift();
       undoStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
     };
 
@@ -448,6 +451,28 @@ export function renderMapEditor(root, store) {
     await store.createStructureWithMarker(map.id, name.trim(), point.x, point.y);
     toast('Estructura creada.');
   }));
+
+  root.querySelectorAll('.line-handle').forEach((handle) => {
+    handle.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      handle.setPointerCapture(event.pointerId);
+      const move = (moveEvent) => {
+        const point = relativePoint(moveEvent);
+        handle.style.left = `${point.x * 100}%`;
+        handle.style.top = `${point.y * 100}%`;
+      };
+      const up = (upEvent) => {
+        if (handle.hasPointerCapture(upEvent.pointerId)) handle.releasePointerCapture(upEvent.pointerId);
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+        const point = relativePoint(upEvent);
+        safe(() => store.setMarkerLine(handle.dataset.lineMarkerId, point));
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+    });
+  });
 
   root.querySelectorAll('.editor-marker').forEach((markerEl) => {
     markerEl.addEventListener('dblclick', (event) => {
