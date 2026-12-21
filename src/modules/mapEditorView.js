@@ -30,7 +30,7 @@ export function renderMapEditor(root, store) {
           </div>
         </div>
         <div class="editor-actions">
-          <span class="phase-badge">${map.isPublished ? 'Publicado' : 'Borrador'}</span>
+          <button class="phase-badge" data-action="toggle-publish" style="cursor:pointer">${map.isPublished ? 'Publicado' : 'Borrador'}</button>
           ${admin && imageUrl ? '<button class="button secondary" data-action="edit-image">Editar imagen</button>' : ''}
           ${admin && map.imageEdited ? '<button class="button secondary" data-action="restore-original">Volver a original</button>' : ''}
           ${admin ? '<label class="button primary upload-button">Cargar imagen<input id="image-upload" type="file" accept="image/*" hidden></label>' : ''}
@@ -100,7 +100,11 @@ export function renderMapEditor(root, store) {
                     <small>${count} marcador${count === 1 ? '' : 'es'}</small>
                   </div>
                   ${admin ? `
-                    <button class="mini-button" data-action="add-marker-existing" data-id="${structure.id}" title="Agregar otro marcador">＋ punto</button>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+                      <button class="mini-button" data-action="edit-structure" data-id="${structure.id}">Editar</button>
+                      <button class="mini-button" data-action="add-marker-existing" data-id="${structure.id}" title="Agregar otro marcador">＋ punto</button>
+                      <button class="mini-button" data-action="delete-structure" data-id="${structure.id}" style="color:#f49ab0">Eliminar</button>
+                    </div>
                   ` : ''}
                 </article>`;
             }).join('') : '<div class="empty-inline">Todavía no hay estructuras.</div>'}
@@ -132,6 +136,14 @@ export function renderMapEditor(root, store) {
   };
 
   root.querySelector('[data-action="back-library"]')?.addEventListener('click', () => store.closeMap());
+
+  root.querySelector('[data-action="toggle-publish"]')?.addEventListener('click', () => safe(async () => {
+    if (!admin) return;
+    const next = !map.isPublished;
+    if (next && !window.confirm('Al publicar, este mapa será visible para visitantes. ¿Continuar?')) return;
+    await store.setMapPublished(map.id, next);
+    toast(next ? 'Mapa publicado.' : 'Mapa pasado a borrador.');
+  }));
 
   root.querySelector('[data-action="restore-original"]')?.addEventListener('click', () => safe(async () => {
     if (!window.confirm('Se descartará la imagen editada y se volverá a la original. ¿Continuar?')) return;
@@ -269,6 +281,38 @@ export function renderMapEditor(root, store) {
   });
 
   let addToStructureId = null;
+  root.querySelectorAll('[data-action="edit-structure"]').forEach((button) => {
+    button.addEventListener('click', () => safe(async () => {
+      const structure = structures.find((item) => item.id === button.dataset.id);
+      if (!structure) return;
+      const name = window.prompt('Nombre principal:', structure.name);
+      if (name === null) return;
+      const synonymsText = window.prompt('Sinónimos separados por coma:', (structure.synonyms ?? []).join(', '));
+      if (synonymsText === null) return;
+      const category = window.prompt('Categoría opcional:', structure.category ?? '');
+      if (category === null) return;
+      const notes = window.prompt('Notas personales:', structure.notes ?? '');
+      if (notes === null) return;
+      await store.updateStructure(structure.id, {
+        name,
+        synonyms: synonymsText.split(',').map((item) => item.trim()).filter(Boolean),
+        category: category.trim(),
+        notes: notes.trim()
+      });
+      toast('Estructura actualizada.');
+    }));
+  });
+
+  root.querySelectorAll('[data-action="delete-structure"]').forEach((button) => {
+    button.addEventListener('click', () => safe(async () => {
+      const structure = structures.find((item) => item.id === button.dataset.id);
+      if (!structure) return;
+      if (!window.confirm(`¿Eliminar “${structure.name}” y todos sus marcadores?`)) return;
+      await store.deleteStructure(structure.id);
+      toast('Estructura eliminada.');
+    }));
+  });
+
   root.querySelectorAll('[data-action="add-marker-existing"]').forEach((button) => {
     button.addEventListener('click', () => {
       addToStructureId = button.dataset.id;
