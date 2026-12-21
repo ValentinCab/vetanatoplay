@@ -117,3 +117,47 @@ export async function deleteRows(table, filter, session) {
     headers: { Prefer: 'return=minimal' }
   });
 }
+
+
+export async function uploadStorageObject(bucket, path, file, session, { upsert = false } = {}) {
+  const response = await fetch(`${SUPABASE_URL}/storage/v1/object/${bucket}/${path.split('/').map(encodeURIComponent).join('/')}`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${session?.access_token ?? ''}`,
+      'Content-Type': file.type || 'application/octet-stream',
+      'x-upsert': upsert ? 'true' : 'false'
+    },
+    body: file
+  });
+  if (!response.ok) {
+    let message = `Error ${response.status}`;
+    try {
+      const data = await response.json();
+      message = data.message || data.error || message;
+    } catch {}
+    throw new Error(message);
+  }
+  return response.json();
+}
+
+export async function fetchStorageObjectUrl(bucket, path, session = null) {
+  const response = await fetch(`${SUPABASE_URL}/storage/v1/object/authenticated/${bucket}/${path.split('/').map(encodeURIComponent).join('/')}`, {
+    headers: {
+      apikey: SUPABASE_KEY,
+      ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {})
+    }
+  });
+  if (!response.ok) throw new Error(`No se pudo leer la imagen (${response.status}).`);
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function deleteStorageObjects(bucket, paths, session) {
+  if (!paths.length) return;
+  return request(`/storage/v1/object/${bucket}`, {
+    method: 'DELETE',
+    token: session?.access_token,
+    body: { prefixes: paths }
+  });
+}
