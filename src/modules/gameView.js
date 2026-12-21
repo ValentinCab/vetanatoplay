@@ -131,6 +131,14 @@ export function renderGame(root, store) {
       <main class="game-stage-wrap">
         <div class="game-stage" id="game-stage">
           <img src="${imageUrl}" alt="${esc(map?.name)}" draggable="false">
+          ${markers.map((marker) => {
+            if (marker.line_end_x === null || marker.line_end_y === null) return '';
+            const dx = (marker.line_end_x - marker.x) * 100;
+            const dy = (marker.line_end_y - marker.y) * 100;
+            const length = Math.hypot(dx, dy);
+            const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+            return `<span class="game-marker-line" style="left:${marker.x * 100}%;top:${marker.y * 100}%;width:${length}%;transform:rotate(${angle}deg)"></span>`;
+          }).join('')}
           ${markers.map((marker) => `
             <button
               class="${markerClass(session, marker.id, current)}"
