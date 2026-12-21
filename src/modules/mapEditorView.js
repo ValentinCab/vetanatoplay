@@ -31,6 +31,8 @@ export function renderMapEditor(root, store) {
         </div>
         <div class="editor-actions">
           <span class="phase-badge">${map.isPublished ? 'Publicado' : 'Borrador'}</span>
+          ${admin && imageUrl ? '<button class="button secondary" data-action="edit-image">Editar imagen</button>' : ''}
+          ${admin && map.imageEdited ? '<button class="button secondary" data-action="restore-original">Volver a original</button>' : ''}
           ${admin ? '<label class="button primary upload-button">Cargar imagen<input id="image-upload" type="file" accept="image/*" hidden></label>' : ''}
         </div>
       </header>
@@ -122,6 +124,12 @@ export function renderMapEditor(root, store) {
 
   root.querySelector('[data-action="back-library"]')?.addEventListener('click', () => store.closeMap());
 
+  root.querySelector('[data-action="restore-original"]')?.addEventListener('click', () => safe(async () => {
+    if (!window.confirm('Se descartará la imagen editada y se volverá a la original. ¿Continuar?')) return;
+    await store.restoreOriginalImage(map.id);
+    toast('Imagen original restaurada.');
+  }));
+
   const upload = root.querySelector('#image-upload');
   upload?.addEventListener('change', () => safe(async () => {
     const file = upload.files?.[0];
@@ -129,6 +137,127 @@ export function renderMapEditor(root, store) {
     await store.uploadOriginalImage(map.id, file);
     toast('Imagen guardada.');
   }));
+
+  root.querySelector('[data-action="edit-image"]')?.addEventListener('click', () => {
+    if (!imageUrl) return;
+    const workspace = root.querySelector('.image-workspace');
+    workspace.innerHTML = `
+      <div class="pixel-editor">
+        <div class="pixel-toolbar">
+          <label>Color <input id="brush-color" type="color" value="#ffffff"></label>
+          <label>Tamaño <input id="brush-size" type="range" min="2" max="80" value="18"></label>
+          <button class="button secondary" id="eyedropper-toggle">Cuentagotas</button>
+          <button class="button secondary" id="undo-image">Deshacer</button>
+          <button class="button secondary" id="cancel-image-edit">Cancelar</button>
+          <button class="button primary" id="save-image-edit">Guardar cambios</button>
+        </div>
+        <div class="pixel-canvas-wrap"><canvas id="pixel-canvas"></canvas></div>
+      </div>`;
+
+    const canvas = workspace.querySelector('#pixel-canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const img = new Image();
+    const undoStack = [];
+    let drawing = false;
+    let eyedropper = false;
+    let last = null;
+
+    const pushUndo = () => {
+      if (undoStack.length >= 20) undoStack.shift();
+      undoStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+    };
+
+    const canvasPoint = (event) => {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (event.clientX - rect.left) * canvas.width / rect.width,
+        y: (event.clientY - rect.top) * canvas.height / rect.height
+      };
+    };
+
+    const stroke = (a, b) => {
+      ctx.strokeStyle = workspace.querySelector('#brush-color').value;
+      ctx.lineWidth = Number(workspace.querySelector('#brush-size').value);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    };
+
+    img.onload = () => {
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      ctx.drawImage(img, 0, 0);
+    };
+    img.src = imageUrl;
+
+    canvas.addEventListener('pointerdown', (event) => {
+      const p = canvasPoint(event);
+      if (eyedropper) {
+        const px = ctx.getImageData(Math.round(p.x), Math.round(p.y), 1, 1).data;
+        const hex = '#' + [px[0], px[1], px[2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+        workspace.querySelector('#brush-color').value = hex;
+        eyedropper = false;
+        workspace.querySelector('#eyedropper-toggle').classList.remove('is-active');
+        return;
+      }
+      pushUndo();
+      drawing = true;
+      last = p;
+      canvas.setPointerCapture(event.pointerId);
+    });
+
+    canvas.addEventListener('pointermove', (event) => {
+      if (!drawing) return;
+      const p = canvasPoint(event);
+      stroke(last, p);
+      last = p;
+    });
+
+    const stopDrawing = (event) => {
+      if (!drawing) return;
+      drawing = false;
+      last = null;
+      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    };
+    canvas.addEventListener('pointerup', stopDrawing);
+    canvas.addEventListener('pointercancel', stopDrawing);
+
+    workspace.querySelector('#eyedropper-toggle').addEventListener('click', (event) => {
+      eyedropper = !eyedropper;
+      event.currentTarget.classList.toggle('is-active', eyedropper);
+    });
+
+    workspace.querySelector('#undo-image').addEventListener('click', () => {
+      const previous = undoStack.pop();
+      if (previous) ctx.putImageData(previous, 0, 0);
+    });
+
+    const keyHandler = (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        const previous = undoStack.pop();
+        if (previous) ctx.putImageData(previous, 0, 0);
+      }
+    };
+    window.addEventListener('keydown', keyHandler);
+
+    workspace.querySelector('#cancel-image-edit').addEventListener('click', () => {
+      window.removeEventListener('keydown', keyHandler);
+      renderMapEditor(root, store);
+    });
+
+    workspace.querySelector('#save-image-edit').addEventListener('click', () => safe(async () => {
+      if (!window.confirm('¿Guardar definitivamente estos cambios sobre la imagen editada? La imagen original se conservará.')) return;
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('No se pudo generar la imagen editada.');
+      window.removeEventListener('keydown', keyHandler);
+      await store.saveEditedImage(map.id, blob);
+      toast('Imagen editada guardada.');
+    }));
+  });
 
   let addToStructureId = null;
   root.querySelectorAll('[data-action="add-marker-existing"]').forEach((button) => {
