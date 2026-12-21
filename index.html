@@ -5,10 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#10172b" />
     <title>VetAnatoPlay</title>
-      <link rel="stylesheet" href="./src/styles/app.css" />
+    <link rel="stylesheet" href="./src/styles/app.css" />
   </head>
   <body>
-    <div id="app"></div>
-    <script type="module" src="./src/main.js"></script>
+    <div id="app">
+      <div style="padding:32px;color:#cfd6e8">Cargando VetAnatoPlay…</div>
+    </div>
+    <script type="module">
+      import('./src/main.js').catch((error) => {
+        console.error(error);
+        const app = document.querySelector('#app');
+        app.innerHTML = `
+          <div style="max-width:900px;margin:40px auto;padding:24px;color:#fff;background:#261626;border:1px solid #743043;border-radius:16px;font-family:system-ui">
+            <h2 style="margin-top:0">Error al iniciar VetAnatoPlay</h2>
+            <p style="color:#ffd4dd">El navegador no pudo cargar uno de los módulos de la aplicación.</p>
+            <pre style="white-space:pre-wrap;overflow-wrap:anywhere;color:#ffc7d2">${String(error?.stack || error?.message || error)}</pre>
+          </div>`;
+      });
+    </script>
   </body>
 </html>
