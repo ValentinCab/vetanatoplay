@@ -233,3 +233,7 @@ button { cursor: pointer; }
   .leaderboard-list li { grid-template-columns:1fr auto; }
   .leaderboard-list small { grid-column:2; }
 }
+
+.line-handle { position:absolute; transform:translate(-50%,-50%); width:11px; height:11px; border-radius:50%; border:2px solid #d5c8ff; background:#6f4ad2; padding:0; z-index:2; cursor:move; box-shadow:0 0 0 3px rgba(112,74,210,.18); }
+.game-marker-line { position:absolute; height:2px; background:rgba(255,255,255,.78); transform-origin:0 50%; pointer-events:none; z-index:0; }
+.game-marker { z-index:1; }
