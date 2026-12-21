@@ -135,6 +135,7 @@ export function renderGame(root, store) {
             <button
               class="${markerClass(session, marker.id, current)}"
               data-marker-id="${marker.id}"
+              style="left:${marker.x * 100}%;top:${marker.y * 100}%"
               aria-label="Punto interactivo"
               ${current.kind === 'click' ? '' : 'tabindex="-1"'}>
             </button>`).join('')}
