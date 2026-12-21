@@ -161,3 +161,18 @@ export async function deleteStorageObjects(bucket, paths, session) {
     body: { prefixes: paths }
   });
 }
+
+
+export async function invokeFunction(name, payload) {
+  const response = await fetch(`${SUPABASE_URL}/functions/v1/${encodeURIComponent(name)}`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_KEY,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(payload)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Error ${response.status}`);
+  return data;
+}
