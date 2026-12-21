@@ -1,4 +1,3 @@
-import './styles/app.css';
 import { LibraryStore } from './core/store.js';
 import { renderLibrary } from './modules/libraryView.js';
 import { renderMapEditor } from './modules/mapEditorView.js';
