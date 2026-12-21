@@ -167,6 +167,7 @@ export function renderMapEditor(root, store) {
 
   root.querySelector('[data-action="back-library"]')?.addEventListener('click', () => {
     relationAssociationId = null;
+    window.removeEventListener('paste', pasteHandler);
     store.closeMap();
   });
 
@@ -184,13 +185,32 @@ export function renderMapEditor(root, store) {
     toast('Imagen original restaurada.');
   }));
 
+  const uploadImageFile = async (file) => {
+    if (!file) return;
+    if (!file.type?.startsWith('image/')) throw new Error('El contenido pegado no es una imagen.');
+    await store.uploadOriginalImage(map.id, file);
+    toast('Imagen guardada.');
+  };
+
   const upload = root.querySelector('#image-upload');
   upload?.addEventListener('change', () => safe(async () => {
     const file = upload.files?.[0];
     if (!file) return;
-    await store.uploadOriginalImage(map.id, file);
-    toast('Imagen guardada.');
+    await uploadImageFile(file);
   }));
+
+  const pasteHandler = (event) => {
+    if (!admin) return;
+    const item = [...(event.clipboardData?.items ?? [])].find((entry) => entry.type?.startsWith('image/'));
+    if (!item) return;
+    event.preventDefault();
+    const blob = item.getAsFile();
+    if (!blob) return;
+    const extension = blob.type.split('/')[1] || 'png';
+    const file = new File([blob], `portapapeles.${extension}`, { type: blob.type });
+    safe(() => uploadImageFile(file));
+  };
+  window.addEventListener('paste', pasteHandler);
 
   root.querySelector('[data-action="edit-image"]')?.addEventListener('click', () => {
     if (!imageUrl) return;
