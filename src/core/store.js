@@ -1,6 +1,7 @@
 import {
   getStoredSession, getCurrentUser, isAdmin, signIn, signOut,
-  selectTable, insertRow, updateRows, deleteRows
+  selectTable, insertRow, updateRows, deleteRows,
+  uploadStorageObject, fetchStorageObjectUrl
 } from './supabaseApi.js';
 
 function sortByOrder(items) {
@@ -50,7 +51,14 @@ export class LibraryStore {
       session: getStoredSession(),
       user: null,
       isAdmin: false,
-      loading: true
+      loading: true,
+      currentMapId: null,
+      editor: {
+        structures: [],
+        markers: [],
+        imageUrl: null,
+        loading: false
+      }
     };
     this.listeners = new Set();
   }
@@ -249,6 +257,116 @@ export class LibraryStore {
     this.requireAdmin();
     await deleteRows('maps', `id=eq.${mapId}`, this.state.session);
     this.state.maps = this.state.maps.filter((map) => map.id !== mapId);
+    this.emit();
+  }
+
+  async openMap(mapId) {
+    const map = this.getMap(mapId);
+    if (!map) throw new Error('El mapa no existe.');
+    this.state.currentMapId = mapId;
+    this.state.editor.loading = true;
+    this.emit();
+
+    const session = this.state.isAdmin ? this.state.session : null;
+    const structures = await selectTable('structures', `select=*&map_id=eq.${mapId}&order=display_order.asc,name.asc`, session);
+    const structureIds = (structures ?? []).map((item) => item.id);
+    let markers = [];
+    if (structureIds.length) {
+      const filter = structureIds.map((id) => `structure_id.eq.${id}`).join(',');
+      markers = await selectTable('markers', `select=*&or=(${filter})&order=display_order.asc`, session);
+    }
+
+    if (this.state.editor.imageUrl) URL.revokeObjectURL(this.state.editor.imageUrl);
+    const imagePath = map.imageEdited || map.imageOriginal;
+    let imageUrl = null;
+    if (imagePath) imageUrl = await fetchStorageObjectUrl('map-images', imagePath, session);
+
+    this.state.editor = {
+      structures: structures ?? [],
+      markers: markers ?? [],
+      imageUrl,
+      loading: false
+    };
+    this.emit();
+  }
+
+  closeMap() {
+    if (this.state.editor.imageUrl) URL.revokeObjectURL(this.state.editor.imageUrl);
+    this.state.currentMapId = null;
+    this.state.editor = { structures: [], markers: [], imageUrl: null, loading: false };
+    this.emit();
+  }
+
+  async uploadOriginalImage(mapId, file) {
+    this.requireAdmin();
+    const map = this.getMap(mapId);
+    if (!map) throw new Error('El mapa no existe.');
+    if (!file?.type?.startsWith('image/')) throw new Error('Seleccioná un archivo de imagen válido.');
+
+    const ext = (file.name.split('.').pop() || 'img').toLowerCase().replace(/[^a-z0-9]/g, '') || 'img';
+    const path = `${mapId}/original.${ext}`;
+    await uploadStorageObject('map-images', path, file, this.state.session, { upsert: true });
+    await updateRows('maps', `id=eq.${mapId}`, {
+      original_image_path: path,
+      edited_image_path: null
+    }, this.state.session);
+
+    map.imageOriginal = path;
+    map.imageEdited = null;
+    if (this.state.editor.imageUrl) URL.revokeObjectURL(this.state.editor.imageUrl);
+    this.state.editor.imageUrl = await fetchStorageObjectUrl('map-images', path, this.state.session);
+    this.emit();
+  }
+
+  async createStructureWithMarker(mapId, name, x, y) {
+    this.requireAdmin();
+    const cleanName = name.trim();
+    if (!cleanName) throw new Error('El nombre de la estructura no puede estar vacío.');
+    const structure = await insertRow('structures', {
+      map_id: mapId,
+      name: cleanName,
+      display_order: this.state.editor.structures.length
+    }, this.state.session);
+    const marker = await insertRow('markers', {
+      structure_id: structure.id,
+      x,
+      y,
+      display_order: 0
+    }, this.state.session);
+    this.state.editor.structures.push(structure);
+    this.state.editor.markers.push(marker);
+    this.emit();
+    return { structure, marker };
+  }
+
+  async addMarkerToStructure(structureId, x, y) {
+    this.requireAdmin();
+    const count = this.state.editor.markers.filter((m) => m.structure_id === structureId).length;
+    const marker = await insertRow('markers', {
+      structure_id: structureId,
+      x,
+      y,
+      display_order: count
+    }, this.state.session);
+    this.state.editor.markers.push(marker);
+    this.emit();
+    return marker;
+  }
+
+  async moveMarker(markerId, x, y) {
+    this.requireAdmin();
+    const marker = this.state.editor.markers.find((item) => item.id === markerId);
+    if (!marker) throw new Error('El marcador no existe.');
+    await updateRows('markers', `id=eq.${markerId}`, { x, y }, this.state.session);
+    marker.x = x;
+    marker.y = y;
+    this.emit();
+  }
+
+  async deleteMarker(markerId) {
+    this.requireAdmin();
+    await deleteRows('markers', `id=eq.${markerId}`, this.state.session);
+    this.state.editor.markers = this.state.editor.markers.filter((item) => item.id !== markerId);
     this.emit();
   }
 }
