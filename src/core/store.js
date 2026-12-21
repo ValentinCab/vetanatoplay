@@ -341,6 +341,19 @@ export class LibraryStore {
     this.emit();
   }
 
+  async fetchLeaderboard() {
+    if (!this.gameSession) return [];
+    const timed = this.gameSession.timerEnabled ? 'true' : 'false';
+    const order = this.gameSession.timerEnabled
+      ? 'accuracy_percent.desc,elapsed_ms.asc'
+      : 'accuracy_percent.desc,submitted_at.asc';
+    return selectTable(
+      'game_results',
+      `select=player_name,accuracy_percent,elapsed_ms,submitted_at&map_id=eq.${this.state.currentMapId}&mode=eq.${this.gameSession.mode}&timer_enabled=eq.${timed}&order=${order}&limit=10`,
+      null
+    );
+  }
+
   async submitCurrentResult(playerName) {
     if (!this.gameSession?.done) throw new Error('La partida todavía no terminó.');
     const result = this.gameSession.result();
